@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Architecture
+
+- Keep Nanquim AI calls in `src/lib/nanquim.server.ts`; browser code reaches them only through typed server functions, so photos and gateway credentials never bypass the server boundary.
+- Anonymous history uses a 256-bit browser token and stores only its SHA-256 hash; private storage URLs are issued only after server-side owner matching.
+- Store portrait originals, generated images and personalized advice in Lovable Cloud; do not move photo history into browser storage.
