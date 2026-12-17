@@ -1,6 +1,15 @@
-import { useState } from "react";
-import { AlertCircle, ArrowUpRight, Check, LoaderCircle, RotateCcw, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  AlertCircle,
+  ArrowUpRight,
+  Check,
+  Download,
+  LoaderCircle,
+  RotateCcw,
+  X,
+} from "lucide-react";
 
+import { buildDownloadName, deliverFile, extensionFromUrl } from "@/lib/file-download";
 import type { NanquimPortrait } from "@/lib/nanquim.types";
 import type { LocalPhoto } from "./upload-panel";
 
@@ -22,6 +31,55 @@ export function ResultCard({
   const isComplete = portrait.status === "completed" && portrait.resultUrl;
   const imageUrl = showOriginal || !isComplete ? portrait.originalUrl : portrait.resultUrl;
 
+  // The signed storage URL is cross-origin, so the file is fetched to a blob ahead of
+  // the click; the button then hands it over synchronously and iOS keeps user activation.
+  const blobCache = useRef(new Map<string, Blob>());
+  const [blob, setBlob] = useState<Blob | null>(null);
+  const [fetchFailed, setFetchFailed] = useState(false);
+
+  useEffect(() => {
+    if (!isComplete || !imageUrl) {
+      setBlob(null);
+      setFetchFailed(false);
+      return;
+    }
+
+    const cached = blobCache.current.get(imageUrl);
+    if (cached) {
+      setBlob(cached);
+      setFetchFailed(false);
+      return;
+    }
+
+    let active = true;
+    setBlob(null);
+    setFetchFailed(false);
+
+    fetch(imageUrl)
+      .then((response) => {
+        if (!response.ok) throw new Error("Não foi possível preparar o arquivo.");
+        return response.blob();
+      })
+      .then((value) => {
+        blobCache.current.set(imageUrl, value);
+        if (active) setBlob(value);
+      })
+      .catch(() => {
+        if (active) setFetchFailed(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [imageUrl, isComplete]);
+
+  const extension = extensionFromUrl(imageUrl ?? "", showOriginal ? "jpg" : "png");
+  const filename = buildDownloadName(
+    portrait.originalName,
+    showOriginal ? "original" : "nanquim",
+    extension,
+  );
+
   return (
     <article className="overflow-hidden border border-foreground/15 bg-card shadow-paper">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4 sm:px-7">
@@ -40,15 +98,44 @@ export function ResultCard({
             {dateFormatter.format(new Date(portrait.createdAt))}
           </p>
         </div>
+
         {isComplete && (
-          <a
-            href={portrait.resultUrl ?? undefined}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-2 border-b border-foreground pb-1 text-[11px] font-semibold tracking-[0.12em] uppercase transition-colors hover:text-accent"
-          >
-            Abrir PNG <ArrowUpRight className="size-3.5" />
-          </a>
+          <div className="flex flex-wrap items-center gap-4">
+            {fetchFailed ? (
+              <a
+                href={imageUrl ?? undefined}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-2 border-b border-foreground pb-1 text-[11px] font-semibold tracking-[0.12em] uppercase transition-colors hover:text-accent"
+              >
+                Abrir em nova aba <ArrowUpRight className="size-3.5" />
+              </a>
+            ) : (
+              <button
+                type="button"
+                disabled={!blob}
+                onClick={() => {
+                  if (blob) deliverFile(blob, filename);
+                }}
+                className="inline-flex items-center gap-2 bg-primary px-4 py-2.5 text-[11px] font-semibold tracking-[0.12em] text-primary-foreground uppercase transition-colors hover:bg-primary/90 disabled:cursor-wait disabled:opacity-45"
+              >
+                {blob ? (
+                  <Download className="size-3.5" />
+                ) : (
+                  <LoaderCircle className="size-3.5 animate-spin" />
+                )}
+                {blob ? `Baixar ${showOriginal ? "original" : "nanquim"}` : "Preparando download…"}
+              </button>
+            )}
+            <a
+              href={portrait.resultUrl ?? undefined}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 border-b border-foreground pb-1 text-[11px] font-semibold tracking-[0.12em] uppercase transition-colors hover:text-accent"
+            >
+              Abrir PNG <ArrowUpRight className="size-3.5" />
+            </a>
+          </div>
         )}
       </header>
 
